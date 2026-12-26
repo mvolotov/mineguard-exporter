@@ -20,6 +20,13 @@ jobs:
         with:
           go-version: "1.22"
 
+      - name: Read version
+        id: version
+        run: |
+          v="$(cat VERSION)"
+          echo "value=${v}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${v}" >> "$GITHUB_OUTPUT"
+
       - name: Build binaries
         run: |
           mkdir -p dist
@@ -32,7 +39,7 @@ jobs:
             "windows amd64"; do
             set -- $target
             GOOS=$1 GOARCH=$2 CGO_ENABLED=0 \
-              go build -trimpath -ldflags="-s -w -X main.version=${GITHUB_REF_NAME}" \
+              go build -trimpath -ldflags="-s -w -X main.version=${{ steps.version.outputs.value }}" \
               -o dist/mineguard-exporter-$1-$2$([ "$1" = "windows" ] && echo ".exe") .
           done
 
@@ -52,7 +59,7 @@ jobs:
             ### Docker
 
             ```bash
-            docker pull ghcr.io/mvolotov/mineguard-exporter:${{ github.ref_name }}
+            docker pull ghcr.io/mvolotov/mineguard-exporter:${{ steps.version.outputs.value }}
             ```
 
             Также доступен тег `latest`: `ghcr.io/mvolotov/mineguard-exporter:latest`.
