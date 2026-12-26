@@ -32,14 +32,6 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Make package public
-        run: |
-          gh api --method PATCH \
-            /user/packages/container/mineguard-exporter/visibility \
-            -f visibility=public
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Extract metadata (tags/labels)
         id: meta
         uses: docker/metadata-action@v5
