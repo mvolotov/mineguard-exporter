@@ -1,0 +1,13 @@
+services:
+  mineguard-exporter:
+    build: .
+    container_name: mineguard-exporter
+    restart: unless-stopped
+    ports:
+      - "9482:9482"
+    environment:
+      # пробрасываем токен через env-переменную MINEGUARD_TOKEN
+      MINEGUARD_TOKEN: "mg_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    command:
+      - "-network.name=My Server"   # опционально: имя сети, иначе возьмёт первую
+      # - "-full.diagnostics=true"   # включить, когда будет write-ключ
