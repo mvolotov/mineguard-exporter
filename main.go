@@ -2,13 +2,18 @@ package main
 
 import (
     "flag"
+    "fmt"
     "log"
     "net/http"
+    "os"
     "time"
 
     "github.com/prometheus/client_golang/prometheus"
     "github.com/prometheus/client_golang/prometheus/promhttp"
 )
+
+// version задаётся при сборке через -ldflags "-X main.version=...".
+var version = "dev"
 
 func main() {
     var (
@@ -18,8 +23,14 @@ func main() {
         listenAddr   = flag.String("web.listen-address", ":9482", "Address to listen on")
         refresh      = flag.Duration("refresh", 30*time.Second, "Base cache refresh interval")
         fullDiag     = flag.Bool("full.diagnostics", false, "Enable full self-diagnostics (needs write scope)")
+        showVersion  = flag.Bool("version", false, "Print version and exit")
     )
     flag.Parse()
+
+    if *showVersion {
+        fmt.Printf("mineguard-exporter %s\n", version)
+        os.Exit(0)
+    }
 
     if *apiToken == "" {
         log.Fatal("api.token is required (use -api.token or MINEGUARD_TOKEN)")
