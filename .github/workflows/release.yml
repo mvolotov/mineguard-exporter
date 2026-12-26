@@ -27,6 +27,15 @@ jobs:
           echo "value=${v}" >> "$GITHUB_OUTPUT"
           echo "tag=v${v}" >> "$GITHUB_OUTPUT"
 
+      - name: Check tag matches VERSION
+        run: |
+          expected="v$(cat VERSION)"
+          if [ "$GITHUB_REF_NAME" != "$expected" ]; then
+            echo "::error::Git tag '$GITHUB_REF_NAME' does not match VERSION file ($expected)"
+            exit 1
+          fi
+          echo "Tag '$GITHUB_REF_NAME' matches VERSION file"
+
       - name: Build binaries
         run: |
           mkdir -p dist
