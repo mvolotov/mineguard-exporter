@@ -36,17 +36,20 @@ type healthResp struct {
 	} `json:"data"`
 }
 
+type backend struct {
+	ID            int    `json:"id"`
+	Name          string `json:"name"`
+	DomainName    string `json:"domain_name"`
+	IP            string `json:"ip"`
+	Port          int    `json:"port"`
+	Protocol      string `json:"protocol"`
+	IsPrimary     bool   `json:"is_primary"`
+	Status        string `json:"status"`
+	ProxyProtocol bool   `json:"proxy_protocol"`
+}
+
 type backendsResp struct {
-	Data []struct {
-		ID            int    `json:"id"`
-		Name          string `json:"name"`
-		IP            string `json:"ip"`
-		Port          int    `json:"port"`
-		Protocol      string `json:"protocol"`
-		IsPrimary     bool   `json:"is_primary"`
-		Status        string `json:"status"`
-		ProxyProtocol bool   `json:"proxy_protocol"`
-	} `json:"data"`
+	Data []backend `json:"data"`
 }
 
 type diagnosticsResp struct {
@@ -382,10 +385,20 @@ func (c *collector) backendName(id int) string {
 	}
 	for _, b := range r.Data {
 		if b.ID == id {
-			return b.Name
+			return backendLabel(b)
 		}
 	}
 	return ""
+}
+
+// backendLabel возвращает человекочитаемое имя бэкенда. API отдаёт
+// domain_name (например, asteria-mc.ru); поля name может не быть, поэтому
+// предпочитаем domain_name, а name оставляем как fallback.
+func backendLabel(b backend) string {
+	if b.DomainName != "" {
+		return b.DomainName
+	}
+	return b.Name
 }
 
 func (c *collector) collectDiagnostics(ch chan<- prometheus.Metric) {
@@ -580,7 +593,7 @@ func (c *collector) collectBackends(ch chan<- prometheus.Metric) {
 		}
 		l := prometheus.Labels{
 			"backend_id": strconv.Itoa(b.ID),
-			"name":       b.Name,
+			"name":       backendLabel(b),
 			"ip":         b.IP,
 			"port":       strconv.Itoa(b.Port),
 			"protocol":   b.Protocol,
@@ -594,7 +607,7 @@ func (c *collector) collectBackends(ch chan<- prometheus.Metric) {
 		// отдельно is_primary как удобный числовой признак
 		ch <- prometheus.MustNewConstMetric(
 			prometheus.NewDesc("mineguard_backend_is_primary", "Whether the backend is primary.", nil,
-				prometheus.Labels{"backend_id": strconv.Itoa(b.ID), "name": b.Name}),
+				prometheus.Labels{"backend_id": strconv.Itoa(b.ID), "name": backendLabel(b)}),
 			prometheus.GaugeValue, isPrimary)
 	}
 }
