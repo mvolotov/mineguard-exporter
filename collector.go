@@ -385,16 +385,32 @@ func (c *collector) collectFullDiagnostics(ch chan<- prometheus.Metric) {
 	ch <- prometheus.MustNewConstMetric(
 		prometheus.NewDesc("mineguard_player_ping_median_ms", "Median player ping from full diagnostics.", nil, nil),
 		prometheus.GaugeValue, float64(r.Data.PlayerPing.P50Ms))
+	// API может вернуть один и тот же бэкенд несколько раз (под разными
+	// странами или в дублирующихся нодах). Так как метрики ключуются только
+	// по {country, address} / {country}, одинаковые наборы label'ов приводят
+	// к ошибке «collected before with the same name and label values».
+	// Дедуплицируем по набору label'ов перед отправкой.
+	seenNodes := make(map[string]struct{})
+	seenBackends := make(map[string]struct{})
 	for _, n := range r.Data.Nodes {
-		l := prometheus.Labels{"country": n.Country}
-		healthy := 0.0
-		if n.NodeHealthy {
-			healthy = 1.0
+		nodeKey := n.Country
+		if _, dup := seenNodes[nodeKey]; !dup {
+			seenNodes[nodeKey] = struct{}{}
+			l := prometheus.Labels{"country": n.Country}
+			healthy := 0.0
+			if n.NodeHealthy {
+				healthy = 1.0
+			}
+			ch <- prometheus.MustNewConstMetric(
+				prometheus.NewDesc("mineguard_node_healthy", "Node health (full diagnostics).", nil, l),
+				prometheus.GaugeValue, healthy)
 		}
-		ch <- prometheus.MustNewConstMetric(
-			prometheus.NewDesc("mineguard_node_healthy", "Node health (full diagnostics).", nil, l),
-			prometheus.GaugeValue, healthy)
 		for _, b := range n.Backends {
+			backendKey := n.Country + "\x00" + b.Address
+			if _, dup := seenBackends[backendKey]; dup {
+				continue
+			}
+			seenBackends[backendKey] = struct{}{}
 			bl := prometheus.Labels{"country": n.Country, "address": b.Address}
 			bh := 0.0
 			if b.Healthy {

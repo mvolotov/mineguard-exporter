@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -66,6 +67,11 @@ func (c *Client) do(method, path string, out interface{}) error {
 		msg := eb.Error.Message
 		if msg == "" {
 			msg = string(body)
+		}
+		// Распространённая причина 401 — обрезанный или неверно скопированный
+		// ключ. Даём подсказку вместо голого сообщения API.
+		if strings.Contains(msg, "Invalid API key format") {
+			msg = msg + " (the key is malformed or truncated; copy the full mg_... key from the MineGuard \"API keys\" page)"
 		}
 		return fmt.Errorf("api error %d: %s", resp.StatusCode, msg)
 	}

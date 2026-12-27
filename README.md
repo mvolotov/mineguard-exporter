@@ -29,6 +29,11 @@ docker run -d \
   ghcr.io/mvolotov/mineguard-exporter:latest
 ```
 
+Ключ API (`mg_...`) создаётся в дашборде MineGuard на странице
+**«API ключи»** (`https://mineguard.pro/api-keys`). Формат: `mg_` + 32 символа
+(итого 36). Ключ должен быть полным — если он был обрезан при копировании,
+API вернёт `401 Invalid API key format`.
+
 ### Через docker-compose
 
 Скопируй `docker-compose.yaml.example` в `docker-compose.yaml`, подставь токен
@@ -50,7 +55,7 @@ go build -o mineguard-exporter .
 | Флаг | По умолчанию | Описание |
 |------|--------------|----------|
 | `-api.url` | `https://mineguard.pro/api/v1` | Базовый URL API MineGuard |
-| `-api.token` | *(пусто)* | Bearer-токен MineGuard (`mg_...`). Обязателен. |
+| `-api.token` | *(пусто)* | API-ключ MineGuard (`mg_` + 32 символа). Создаётся в дашборде на странице «API ключи». Обязателен. |
 | `-network.name` | *(пусто)* | Имя сети; если пусто — берётся первая сеть из списка |
 | `-web.listen-address` | `:9482` | Адрес и порт, на котором слушает экспортер |
 | `-refresh` | `30s` | Базовый интервал обновления кэша |
@@ -59,6 +64,11 @@ go build -o mineguard-exporter .
 
 Токен можно передавать как флагом `-api.token`, так и переменной окружения
 `MINEGUARD_TOKEN` — флаг имеет приоритет.
+
+> **Важно.** Если у вашего тарифа выключен `api_access` (free/basic), ключ
+> перестаёт принимать запросы — API вернёт `403`. После апгрейда доступ
+> восстанавливается. Не путайте с `401 Invalid API key format`, который
+> означает, что ключ обрезан/неверен.
 
 ## Метрики
 

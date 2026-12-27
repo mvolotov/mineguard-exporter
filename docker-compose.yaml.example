@@ -6,7 +6,8 @@ services:
     ports:
       - "9482:9482"
     environment:
-      # пробрасываем токен через env-переменную MINEGUARD_TOKEN
+      # Ключ API MineGuard (формат mg_ + 32 символа). Создаётся в дашборде
+      # на странице «API ключи». Не обрезайте ключ при копировании.
       MINEGUARD_TOKEN: "mg_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
     command:
       - "-network.name=My Server"   # опционально: имя сети, иначе возьмёт первую
