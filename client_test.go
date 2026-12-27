@@ -16,7 +16,7 @@ func TestClientGetSendsBearerToken(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c := NewClient(srv.URL, "mg_test_token")
+	c := NewClient(srv.URL, "mg_test_token", 0)
 	var out map[string]interface{}
 	if err := c.get("/networks", &out); err != nil {
 		t.Fatalf("get: %v", err)
@@ -34,7 +34,7 @@ func TestClientPost(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c := NewClient(srv.URL, "mg_test_token")
+	c := NewClient(srv.URL, "mg_test_token", 0)
 	var out fullDiagnosticsResp
 	if err := c.post("/networks/1/diagnostics/run", &out); err != nil {
 		t.Fatalf("post: %v", err)
@@ -51,7 +51,7 @@ func TestClientGetAPIError(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c := NewClient(srv.URL, "bad")
+	c := NewClient(srv.URL, "bad", 0)
 	err := c.get("/networks", &map[string]interface{}{})
 	if err == nil {
 		t.Fatal("expected error, got nil")

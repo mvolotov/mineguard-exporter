@@ -231,15 +231,18 @@ func (c *collector) Collect(ch chan<- prometheus.Metric) {
 		prometheus.GaugeValue, ok)
 }
 
-// getCached возвращает значение из кэша, если оно ещё актуально. Функция
-// fetch больше НЕ используется для запроса — она оставлена в сигнатуре только
-// для совместимости с collect-методами и игнорируется. Сами запросы делает
-// фоновый цикл refreshAll, поэтому скрейп никогда не блокируется на HTTP.
+// getCached возвращает значение из кэша. Если запись есть — она возвращается
+// даже когда уже «протухла» (последнее известное значение): так скрейп всегда
+// отдаёт стабильное количество семплов, а не теряет метрики, пока фоновый
+// запрос к API ещё не завершился. Ошибка возвращается только если данных нет
+// вообще (самый первый скрейп до первого ответа API). TTL здесь не важен —
+// он управляет лишь частотой фоновых запросов (см. fetch), а не чтением.
 func (c *collector) getCached(key string, ttl time.Duration, fetch func() (interface{}, error)) (interface{}, error) {
 	_ = fetch
+	_ = ttl
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if e, ok := c.cache[key]; ok && time.Since(e.timestamp) < ttl {
+	if e, ok := c.cache[key]; ok {
 		return e.value, nil
 	}
 	return nil, errNoCache
@@ -537,14 +540,18 @@ func (c *collector) collectFullDiagnostics(ch chan<- prometheus.Metric) {
 		prometheus.NewDesc("mineguard_player_ping_median_ms", "Median player ping from full diagnostics.", nil, nil),
 		prometheus.GaugeValue, float64(r.Data.PlayerPing.P50Ms))
 	// API может вернуть один и тот же бэкенд несколько раз (под разными
-	// странами или в дублирующихся нодах). Так как метрики ключуются только
-	// по {country, address} / {country}, одинаковые наборы label'ов приводят
-	// к ошибке «collected before with the same name and label values».
-	// Дедуплицируем по набору label'ов перед отправкой.
+	// странами или в дублирующихся нодах). Нода идентифицируется IP
+	// (у каждой фильтр-ноды уникальный IP), бэкенд — IP ноды + адрес.
+	// Дедуплицируем по этим ключам перед отправкой, чтобы не получить
+	// одинаковые наборы label'ов (иначе Prometheus упадёт с ошибкой
+	// «collected before with the same name and label values»).
 	seenNodes := make(map[string]struct{})
 	seenBackends := make(map[string]struct{})
 	for _, n := range r.Data.Nodes {
-		nodeKey := n.Country
+		nodeKey := n.IP
+		if nodeKey == "" {
+			nodeKey = n.Country
+		}
 		if _, dup := seenNodes[nodeKey]; !dup {
 			seenNodes[nodeKey] = struct{}{}
 			l := prometheus.Labels{"country": n.Country, "ip": n.IP}
@@ -577,12 +584,15 @@ func (c *collector) collectFullDiagnostics(ch chan<- prometheus.Metric) {
 			}
 		}
 		for _, b := range n.Backends {
-			backendKey := n.Country + "\x00" + b.Address
+			// Бэкенд идентифицируется IP ноды + адресом: одна и та же нода может
+			// отдавать один адрес несколько раз (несколько бэкенд-конфигов на
+			// одном IP), и по label'ам их не различить — оставляем первый.
+			backendKey := nodeKey + "\x00" + b.Address
 			if _, dup := seenBackends[backendKey]; dup {
 				continue
 			}
 			seenBackends[backendKey] = struct{}{}
-			bl := prometheus.Labels{"country": n.Country, "address": b.Address}
+			bl := prometheus.Labels{"country": n.Country, "ip": n.IP, "address": b.Address}
 			bh := 0.0
 			if b.Healthy {
 				bh = 1.0

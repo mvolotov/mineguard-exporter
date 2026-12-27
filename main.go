@@ -42,6 +42,7 @@ func main() {
 	var (
 		apiURL      = flag.String("api.url", "https://mineguard.pro/api/v1", "MineGuard API base URL")
 		apiToken    = flag.String("api.token", "", "MineGuard API key (mg_ + 32 chars); from the \"API keys\" dashboard page")
+		apiTimeout  = flag.Duration("api.timeout", 15*time.Second, "Timeout for each MineGuard API request")
 		networkName = flag.String("network.name", "", "Optional network name; empty = first network")
 		listenAddr  = flag.String("web.listen-address", ":9482", "Address to listen on")
 		refresh     = flag.Duration("refresh", 30*time.Second, "Base cache refresh interval")
@@ -72,7 +73,7 @@ func main() {
 		log.Fatalf("invalid api.token: %v", err)
 	}
 
-	client := NewClient(*apiURL, token)
+	client := NewClient(*apiURL, token, *apiTimeout)
 
 	c := NewCollector(client, *networkName, *refresh, *fullDiag)
 	c.Start()

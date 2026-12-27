@@ -56,6 +56,7 @@ go build -o mineguard-exporter .
 |------|--------------|----------|
 | `-api.url` | `https://mineguard.pro/api/v1` | Базовый URL API MineGuard |
 | `-api.token` | *(пусто)* | API-ключ MineGuard (`mg_` + 32 символа). Создаётся в дашборде на странице «API ключи». Обязателен. |
+| `-api.timeout` | `15s` | Таймаут одного запроса к API. Увеличьте, если MineGuard медленно отвечает и в логах появляется `context deadline exceeded` |
 | `-network.name` | *(пусто)* | Имя сети; если пусто — берётся первая сеть из списка |
 | `-web.listen-address` | `:9482` | Адрес и порт, на котором слушает экспортер |
 | `-refresh` | `30s` | Базовый интервал обновления кэша |
