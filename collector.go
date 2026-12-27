@@ -141,10 +141,12 @@ type cachedEntry struct {
 	timestamp time.Time
 }
 
-// baseTTL возвращает интервал обновления для «быстрых» метрик: если задан
-// -refresh, он переопределяет дефолтный интервал, иначе используется fallback.
+// baseTTL возвращает интервал обновления для метрики. Если задан -refresh,
+// он может только УВЕЛИЧИТЬ интервал (но не уменьшить) — это гарантирует,
+// что «быстрые» эндпоинты никогда не дёргаются чаще их безопасного минимума,
+// и мы не упираемся в rate limit API (например, самодиагностика — 12 req/min).
 func (c *collector) baseTTL(fallback time.Duration) time.Duration {
-	if c.refresh > 0 {
+	if c.refresh > fallback {
 		return c.refresh
 	}
 	return fallback
@@ -245,10 +247,18 @@ func (c *collector) getCached(key string, ttl time.Duration, fetch func() (inter
 
 var errNoCache = fmt.Errorf("no cached data")
 
-// fetch выполняет запрос к API и кладёт результат в кэш. Блокировка на ключ
-// нужна, чтобы не слать дублирующиеся запросы, если refreshAll пересекается
-// сама с собой (что в текущей модели невозможно, но оставлено для защиты).
-func (c *collector) fetch(key string, do func() (interface{}, error)) {
+// fetch выполняет запрос к API и кладёт результат в кэш, но только если
+// запись с ключом key ещё не актуальна (свежее ttl). Это защищает от
+// превышения rate limit API: каждый эндпоинт дёргается не чаще своего TTL,
+// даже если фоновый цикл тикает чаще.
+func (c *collector) fetch(key string, ttl time.Duration, do func() (interface{}, error)) {
+	c.mu.Lock()
+	if e, ok := c.cache[key]; ok && time.Since(e.timestamp) < ttl {
+		c.mu.Unlock()
+		return
+	}
+	c.mu.Unlock()
+
 	kl, ok := c.inFlight[key]
 	if !ok {
 		kl = &sync.Mutex{}
@@ -256,6 +266,14 @@ func (c *collector) fetch(key string, do func() (interface{}, error)) {
 	}
 	kl.Lock()
 	defer kl.Unlock()
+
+	// Пока ждали блокировку, другой вызов мог уже заполнить кэш.
+	c.mu.Lock()
+	if e, ok := c.cache[key]; ok && time.Since(e.timestamp) < ttl {
+		c.mu.Unlock()
+		return
+	}
+	c.mu.Unlock()
 
 	v, err := do()
 	if err != nil {
@@ -267,47 +285,50 @@ func (c *collector) fetch(key string, do func() (interface{}, error)) {
 	c.mu.Unlock()
 }
 
-// refreshAll обновляет networkID и все метрики в фоне.
+// refreshAll обновляет networkID и все метрики в фоне. Каждый эндпоинт
+// обновляется только если его кэш устарел (см. fetch), поэтому вызовы
+// refreshAll можно делать часто без риска упереться в rate limit.
 func (c *collector) refreshAll() {
 	c.refreshNetworkID()
 	id := c.getNetworkID()
 	if id == 0 {
 		return
 	}
-	// Каждый эндпоинт обновляется в фоне. Запросы последовательные, но это не
-	// блокирует скрейп — он читает только кэш.
-	c.fetch("health", func() (interface{}, error) {
+	// Запросы последовательные, но это не блокирует скрейп — он читает только
+	// кэш. TTL каждого эндпоинта совпадает с тем, что используется в
+	// collect-методах при чтении кэша.
+	c.fetch("health", c.baseTTL(30*time.Second), func() (interface{}, error) {
 		var r healthResp
 		err := c.client.get("/monitoring/health", &r)
 		return r, err
 	})
-	c.fetch("diagnostics", func() (interface{}, error) {
+	c.fetch("diagnostics", c.baseTTL(30*time.Second), func() (interface{}, error) {
 		var r diagnosticsResp
 		err := c.client.get(fmt.Sprintf("/networks/%d/diagnostics", id), &r)
 		return r, err
 	})
-	c.fetch("players", func() (interface{}, error) {
+	c.fetch("players", c.baseTTL(15*time.Second), func() (interface{}, error) {
 		var r playersResp
 		err := c.client.get(fmt.Sprintf("/networks/%d/players", id), &r)
 		return r, err
 	})
-	c.fetch("stats", func() (interface{}, error) {
+	c.fetch("stats", 5*time.Minute, func() (interface{}, error) {
 		var r statsResp
 		err := c.client.get(fmt.Sprintf("/networks/%d/stats?timeframe=24h", id), &r)
 		return r, err
 	})
-	c.fetch("bandwidth", func() (interface{}, error) {
+	c.fetch("bandwidth", 10*time.Minute, func() (interface{}, error) {
 		var r bandwidthResp
 		err := c.client.get(fmt.Sprintf("/networks/%d/bandwidth?days=30", id), &r)
 		return r, err
 	})
-	c.fetch("backends", func() (interface{}, error) {
+	c.fetch("backends", 10*time.Minute, func() (interface{}, error) {
 		var r backendsResp
 		err := c.client.get(fmt.Sprintf("/networks/%d/backends", id), &r)
 		return r, err
 	})
 	if c.fullDiag {
-		c.fetch("fulldiag", func() (interface{}, error) {
+		c.fetch("fulldiag", 60*time.Second, func() (interface{}, error) {
 			var r fullDiagnosticsResp
 			err := c.client.post(fmt.Sprintf("/networks/%d/diagnostics/run", id), &r)
 			return r, err
