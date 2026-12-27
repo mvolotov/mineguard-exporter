@@ -85,28 +85,6 @@ go build -o mineguard-exporter .
 `mineguard_node_healthy`, `mineguard_node_backend_healthy` и
 `mineguard_node_backend_latency_ms`.
 
-## Сборка и публикация образа
-
-Образ собирается автоматически в GitHub Actions и публикуется в
-**публичный** GitHub Container Registry (GHCR): `ghcr.io/mvolotov/mineguard-exporter`.
-
-Сборка запускается при пуше в `main`/`master`, при создании тега `v*`, а также
-вручную через **Actions → Build and Publish Container → Run workflow**.
-
-Теги образа: `latest` (дефолтная ветка), версия из файла `VERSION`, по имени ветки и по тегу `v*`.
-
-### Выкачать образ с другого сервера
-
-```bash
-docker pull ghcr.io/mvolotov/mineguard-exporter:latest
-
-docker run -d \
-  --name mineguard-exporter \
-  -p 9482:9482 \
-  -e MINEGUARD_TOKEN="mg_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" \
-  ghcr.io/mvolotov/mineguard-exporter:latest
-```
-
 ## Пример для Prometheus
 
 ```yaml
