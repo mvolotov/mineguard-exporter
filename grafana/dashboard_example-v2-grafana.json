@@ -3,7 +3,7 @@
   "kind": "Dashboard",
   "metadata": {
     "name": "dag8gw7vnxmo00d",
-    "generation": 3,
+    "generation": 4,
     "creationTimestamp": "2026-12-26T19:49:54Z",
     "labels": {},
     "annotations": {}
@@ -164,8 +164,10 @@
                         "name": "${DS_PROMETHEUS}"
                       },
                       "spec": {
+                        "editorMode": "code",
                         "expr": "mineguard_backend_latency_ms",
-                        "legendFormat": "backend {{backend_id}}"
+                        "legendFormat": "{{name}}",
+                        "range": true
                       },
                       "labels": {
                         "grafana.app/export-label": "prometheus-1",
@@ -812,8 +814,9 @@
                         "name": "${DS_PROMETHEUS}"
                       },
                       "spec": {
+                        "editorMode": "code",
                         "expr": "mineguard_backend_healthy",
-                        "legendFormat": "backend {{backend_id}}",
+                        "legendFormat": "{{name}}",
                         "range": true
                       },
                       "labels": {
@@ -936,6 +939,7 @@
                         "name": "${DS_PROMETHEUS}"
                       },
                       "spec": {
+                        "editorMode": "code",
                         "expr": "mineguard_backend_info",
                         "format": "table",
                         "instant": true,
@@ -961,21 +965,22 @@
                         "Time": true,
                         "Value": true,
                         "__name__": true,
+                        "backend_id": true,
                         "instance": true,
                         "job": true
                       },
                       "indexByName": {
-                        "backend_id": 0,
                         "ip": 1,
                         "is_primary": 4,
+                        "name": 0,
                         "port": 2,
                         "protocol": 3,
                         "status": 5
                       },
                       "renameByName": {
-                        "backend_id": "Backend ID",
                         "ip": "IP",
                         "is_primary": "Primary",
+                        "name": "Backend",
                         "port": "Port",
                         "protocol": "Protocol",
                         "status": "Status"

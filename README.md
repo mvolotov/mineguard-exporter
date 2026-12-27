@@ -108,10 +108,16 @@ scrape_configs:
 
 ## Дашборд для Grafana
 
-Готовый дашборд лежит в `grafana/dashboard_example.json`. Он использует
-переменную датасорса `DS_PROMETHEUS`, поэтому импортируйте его через
-**Dashboards → New → Import** (или Provisioning) и выберите свой Prometheus
-в качестве источника данных.
+Готовые дашборды лежат в каталоге `grafana/`:
+
+- `dashboard_example-v2-grafana.json` — для Grafana 11+ (формат
+  `dashboard.grafana.app/v2`);
+- `dashboard_example-v1-grafana.json` — для старых версий Grafana (классический
+  формат `dashboard`).
+
+Оба используют переменную датасорса `DS_PROMETHEUS`, поэтому импортируйте их
+через **Dashboards → New → Import** (или Provisioning) и выберите свой
+Prometheus в качестве источника данных.
 
 В дашборде собраны: статус API, бэкенды (имя, здоровье, задержка, primary),
 фильтрующие ноды, онлайн и пинг игроков, трафик и отражённые атаки, а также
