@@ -39,6 +39,7 @@ type healthResp struct {
 type backendsResp struct {
 	Data []struct {
 		ID            int    `json:"id"`
+		Name          string `json:"name"`
 		IP            string `json:"ip"`
 		Port          int    `json:"port"`
 		Protocol      string `json:"protocol"`
@@ -443,6 +444,7 @@ func (c *collector) collectBackends(ch chan<- prometheus.Metric) {
 		}
 		l := prometheus.Labels{
 			"backend_id": strconv.Itoa(b.ID),
+			"name":       b.Name,
 			"ip":         b.IP,
 			"port":       strconv.Itoa(b.Port),
 			"protocol":   b.Protocol,
@@ -456,7 +458,7 @@ func (c *collector) collectBackends(ch chan<- prometheus.Metric) {
 		// отдельно is_primary как удобный числовой признак
 		ch <- prometheus.MustNewConstMetric(
 			prometheus.NewDesc("mineguard_backend_is_primary", "Whether the backend is primary.", nil,
-				prometheus.Labels{"backend_id": strconv.Itoa(b.ID)}),
+				prometheus.Labels{"backend_id": strconv.Itoa(b.ID), "name": b.Name}),
 			prometheus.GaugeValue, isPrimary)
 	}
 }

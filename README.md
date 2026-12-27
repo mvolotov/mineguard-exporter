@@ -81,7 +81,7 @@ go build -o mineguard-exporter .
 | `mineguard_players_online` | Текущий онлайн |
 | `mineguard_players_p50_ms` / `mineguard_players_p90_ms` | Пинг игроков |
 | `mineguard_backend_healthy` / `mineguard_backend_latency_ms` | Здоровье и задержка бэкендов |
-| `mineguard_backend_info` | Инфо о бэкендах (IP, порт, протокол, статус) в label'ах |
+| `mineguard_backend_info` | Инфо о бэкендах (name, IP, порт, протокол, статус) в label'ах |
 | `mineguard_node_api_ok` | Статус API фильтрующих нод |
 | `mineguard_node_backends_healthy` / `_total` | Бэкенды на нодах |
 | `mineguard_unique_players` / `mineguard_peak_players` | Уникальные/пиковые игроки (24ч) |
