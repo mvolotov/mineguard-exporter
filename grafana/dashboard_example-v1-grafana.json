@@ -1252,15 +1252,16 @@
                 "value": 0
               },
               {
-                "color": "red",
-                "value": 0
+                "color": "yellow",
+                "value": 60
               },
               {
-                "color": "green",
-                "value": 1
+                "color": "red",
+                "value": 100
               }
             ]
-          }
+          },
+          "unit": "ms"
         },
         "overrides": []
       },
@@ -1295,7 +1296,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "mineguard_node_api_ok",
+          "expr": "mineguard_node_backend_latency_ms",
           "legendFormat": "{{country}} {{ip}}",
           "range": true,
           "refId": "A"
@@ -2091,6 +2092,6 @@
   "timezone": "browser",
   "title": "MineGuard Overview",
   "uid": "dag8gw7vnxmo00d",
-  "version": 4,
+  "version": 5,
   "weekStart": ""
 }

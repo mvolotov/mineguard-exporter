@@ -3,7 +3,7 @@
   "kind": "Dashboard",
   "metadata": {
     "name": "dag8gw7vnxmo00d",
-    "generation": 4,
+    "generation": 5,
     "creationTimestamp": "2026-12-26T19:49:54Z",
     "labels": {},
     "annotations": {}
@@ -284,7 +284,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "mineguard_node_api_ok",
+                        "expr": "mineguard_node_backend_latency_ms",
                         "legendFormat": "{{country}} {{ip}}",
                         "range": true
                       },
@@ -325,6 +325,7 @@
               },
               "fieldConfig": {
                 "defaults": {
+                  "unit": "ms",
                   "thresholds": {
                     "mode": "absolute",
                     "steps": [
@@ -333,12 +334,12 @@
                         "color": "green"
                       },
                       {
-                        "value": 0,
-                        "color": "red"
+                        "value": 60,
+                        "color": "yellow"
                       },
                       {
-                        "value": 1,
-                        "color": "green"
+                        "value": 100,
+                        "color": "red"
                       }
                     ]
                   },
