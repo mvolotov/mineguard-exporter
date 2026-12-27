@@ -526,7 +526,7 @@ func (c *collector) collectFullDiagnostics(ch chan<- prometheus.Metric) {
 				prometheus.NewDesc("mineguard_node_healthy", "Node health (full diagnostics).", nil, l),
 				prometheus.GaugeValue, healthy)
 			ch <- prometheus.MustNewConstMetric(
-				prometheus.NewDesc("mineguard_node_api_ok", "Node API reachability (full diagnostics).", nil, l),
+				prometheus.NewDesc("mineguard_node_api_ok_full", "Node API reachability (full diagnostics).", nil, l),
 				prometheus.GaugeValue, apiOK)
 			// Bedrock-пинг ноды (может отсутствовать для Java-only сетей).
 			if n.Bedrock != nil {

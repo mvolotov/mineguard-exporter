@@ -92,8 +92,10 @@ go build -o mineguard-exporter .
 
 При включённом `-full.diagnostics` дополнительно появляются метрики
 самодиагностики: `mineguard_network_active`, `mineguard_player_ping_median_ms`,
-`mineguard_node_healthy`, `mineguard_node_backend_healthy` и
-`mineguard_node_backend_latency_ms`.
+`mineguard_node_healthy`, `mineguard_node_api_ok_full`,
+`mineguard_node_backend_healthy` и `mineguard_node_backend_latency_ms`,
+а также Bedrock-пинг нод: `mineguard_node_bedrock_ok` и
+`mineguard_node_bedrock_latency_ms`.
 
 ## Пример для Prometheus
 
