@@ -75,6 +75,8 @@ func main() {
 	client := NewClient(*apiURL, token)
 
 	c := NewCollector(client, *networkName, *refresh, *fullDiag)
+	c.Start()
+	defer c.Stop()
 
 	prometheus.MustRegister(c)
 	http.Handle("/metrics", promhttp.Handler())

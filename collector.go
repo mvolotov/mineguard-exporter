@@ -100,6 +100,8 @@ type fullDiagnosticsResp struct {
 		} `json:"player_ping"`
 		Nodes []struct {
 			Country     string `json:"country"`
+			IP          string `json:"ip"`
+			IsNew       bool   `json:"is_new"`
 			NodeHealthy bool   `json:"node_healthy"`
 			APIOk       bool   `json:"api_ok"`
 			Backends    []struct {
@@ -107,6 +109,10 @@ type fullDiagnosticsResp struct {
 				Healthy   bool   `json:"healthy"`
 				LatencyMs int    `json:"latency_ms"`
 			} `json:"backends"`
+			Bedrock *struct {
+				Ok        bool `json:"ok"`
+				LatencyMs int  `json:"latency_ms"`
+			} `json:"bedrock"`
 		} `json:"nodes"`
 	} `json:"data"`
 }
@@ -123,6 +129,8 @@ type collector struct {
 	cache     map[string]cachedEntry
 	inFlight  map[string]*sync.Mutex
 	networkID int
+	stop      chan struct{}
+	wg        sync.WaitGroup
 }
 
 type cachedEntry struct {
@@ -147,7 +155,41 @@ func NewCollector(client *Client, networkName string, refresh time.Duration, ful
 		fullDiag:    fullDiag,
 		cache:       make(map[string]cachedEntry),
 		inFlight:    make(map[string]*sync.Mutex),
+		stop:        make(chan struct{}),
 	}
+}
+
+// Start запускает фоновый цикл обновления: периодически (каждый refresh,
+// но не реже 5 секунд) дёргает API и складывает результат в кэш. Скрейп
+// Prometheus при этом только читает кэш и никогда не блокируется на HTTP —
+// это исключает таймауты скрейпа, когда API MineGuard медленный/недоступен.
+func (c *collector) Start() {
+	c.wg.Add(1)
+	go func() {
+		defer c.wg.Done()
+		interval := c.refresh
+		if interval < 5*time.Second {
+			interval = 5 * time.Second
+		}
+		// Первый проход сразу, чтобы данные появились как можно скорее.
+		c.refreshAll()
+		t := time.NewTicker(interval)
+		defer t.Stop()
+		for {
+			select {
+			case <-t.C:
+				c.refreshAll()
+			case <-c.stop:
+				return
+			}
+		}
+	}()
+}
+
+// Stop останавливает фоновый цикл обновления.
+func (c *collector) Stop() {
+	close(c.stop)
+	c.wg.Wait()
 }
 
 func (c *collector) Describe(ch chan<- *prometheus.Desc) {
@@ -159,12 +201,12 @@ func (c *collector) Collect(ch chan<- prometheus.Metric) {
 	start := time.Now()
 	ok := 1.0
 
-	c.ensureNetworkID()
-	if c.networkID == 0 {
+	networkID := c.getNetworkID()
+	if networkID == 0 {
 		ok = 0
 	}
 
-	if c.networkID != 0 {
+	if networkID != 0 {
 		c.collectHealth(ch)
 		c.collectDiagnostics(ch)
 		c.collectPlayers(ch)
@@ -184,53 +226,99 @@ func (c *collector) Collect(ch chan<- prometheus.Metric) {
 		prometheus.GaugeValue, ok)
 }
 
+// getCached возвращает значение из кэша, если оно ещё актуально. Функция
+// fetch больше НЕ используется для запроса — она оставлена в сигнатуре только
+// для совместимости с collect-методами и игнорируется. Сами запросы делает
+// фоновый цикл refreshAll, поэтому скрейп никогда не блокируется на HTTP.
 func (c *collector) getCached(key string, ttl time.Duration, fetch func() (interface{}, error)) (interface{}, error) {
+	_ = fetch
 	c.mu.Lock()
+	defer c.mu.Unlock()
 	if e, ok := c.cache[key]; ok && time.Since(e.timestamp) < ttl {
-		c.mu.Unlock()
 		return e.value, nil
 	}
-	// Блокировка на конкретный ключ: параллельные скрейпы одного и того же
-	// эндпоинта не будут одновременно дёргать API, а разные ключи — наоборот,
-	// не блокируют друг друга (например, медленная самодиагностика не мешает
-	// сбору остальных метрик).
+	return nil, errNoCache
+}
+
+var errNoCache = fmt.Errorf("no cached data")
+
+// fetch выполняет запрос к API и кладёт результат в кэш. Блокировка на ключ
+// нужна, чтобы не слать дублирующиеся запросы, если refreshAll пересекается
+// сама с собой (что в текущей модели невозможно, но оставлено для защиты).
+func (c *collector) fetch(key string, do func() (interface{}, error)) {
 	kl, ok := c.inFlight[key]
 	if !ok {
 		kl = &sync.Mutex{}
 		c.inFlight[key] = kl
 	}
 	kl.Lock()
-	c.mu.Unlock()
-
 	defer kl.Unlock()
 
-	// Пока ждали блокировку, другой вызов мог уже заполнить кэш.
-	c.mu.Lock()
-	if e, ok := c.cache[key]; ok && time.Since(e.timestamp) < ttl {
-		c.mu.Unlock()
-		return e.value, nil
-	}
-	c.mu.Unlock()
-
-	v, err := fetch()
+	v, err := do()
 	if err != nil {
-		return nil, err
+		log.Printf("refresh %s failed: %v", key, err)
+		return
 	}
-
 	c.mu.Lock()
 	c.cache[key] = cachedEntry{value: v, timestamp: time.Now()}
 	c.mu.Unlock()
-	return v, nil
 }
 
-func (c *collector) ensureNetworkID() {
-	c.mu.Lock()
-	if c.networkID != 0 {
-		c.mu.Unlock()
+// refreshAll обновляет networkID и все метрики в фоне.
+func (c *collector) refreshAll() {
+	c.refreshNetworkID()
+	id := c.getNetworkID()
+	if id == 0 {
 		return
 	}
-	c.mu.Unlock()
+	// Каждый эндпоинт обновляется в фоне. Запросы последовательные, но это не
+	// блокирует скрейп — он читает только кэш.
+	c.fetch("health", func() (interface{}, error) {
+		var r healthResp
+		err := c.client.get("/monitoring/health", &r)
+		return r, err
+	})
+	c.fetch("diagnostics", func() (interface{}, error) {
+		var r diagnosticsResp
+		err := c.client.get(fmt.Sprintf("/networks/%d/diagnostics", id), &r)
+		return r, err
+	})
+	c.fetch("players", func() (interface{}, error) {
+		var r playersResp
+		err := c.client.get(fmt.Sprintf("/networks/%d/players", id), &r)
+		return r, err
+	})
+	c.fetch("stats", func() (interface{}, error) {
+		var r statsResp
+		err := c.client.get(fmt.Sprintf("/networks/%d/stats?timeframe=24h", id), &r)
+		return r, err
+	})
+	c.fetch("bandwidth", func() (interface{}, error) {
+		var r bandwidthResp
+		err := c.client.get(fmt.Sprintf("/networks/%d/bandwidth?days=30", id), &r)
+		return r, err
+	})
+	c.fetch("backends", func() (interface{}, error) {
+		var r backendsResp
+		err := c.client.get(fmt.Sprintf("/networks/%d/backends", id), &r)
+		return r, err
+	})
+	if c.fullDiag {
+		c.fetch("fulldiag", func() (interface{}, error) {
+			var r fullDiagnosticsResp
+			err := c.client.post(fmt.Sprintf("/networks/%d/diagnostics/run", id), &r)
+			return r, err
+		})
+	}
+}
 
+func (c *collector) refreshNetworkID() {
+	c.mu.Lock()
+	already := c.networkID
+	c.mu.Unlock()
+	if already != 0 {
+		return
+	}
 	var resp networksResp
 	if err := c.client.get("/networks", &resp); err != nil {
 		log.Printf("failed to list networks: %v", err)
@@ -247,6 +335,12 @@ func (c *collector) ensureNetworkID() {
 	}
 }
 
+func (c *collector) getNetworkID() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.networkID
+}
+
 func (c *collector) collectHealth(ch chan<- prometheus.Metric) {
 	v, err := c.getCached("health", c.baseTTL(30*time.Second), func() (interface{}, error) {
 		var r healthResp
@@ -258,7 +352,7 @@ func (c *collector) collectHealth(ch chan<- prometheus.Metric) {
 	}
 	r := v.(healthResp)
 	for _, b := range r.Data.Backends {
-		l := prometheus.Labels{"backend_id": strconv.Itoa(b.ID)}
+		l := prometheus.Labels{"backend_id": strconv.Itoa(b.ID), "name": c.backendName(b.ID)}
 		healthy := 0.0
 		if b.IsHealthy {
 			healthy = 1.0
@@ -270,6 +364,28 @@ func (c *collector) collectHealth(ch chan<- prometheus.Metric) {
 			prometheus.NewDesc("mineguard_backend_latency_ms", "Backend latency in ms.", nil, l),
 			prometheus.GaugeValue, float64(b.LatencyMs))
 	}
+}
+
+// backendName возвращает имя бэкенда по ID из кэша /networks/{id}/backends.
+// /monitoring/health отдаёт только id (без name), поэтому имя подтягивается
+// отдельно. Если данных ещё нет или бэкенд не найден — возвращает пустую строку.
+func (c *collector) backendName(id int) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e, ok := c.cache["backends"]
+	if !ok {
+		return ""
+	}
+	r, ok := e.value.(backendsResp)
+	if !ok {
+		return ""
+	}
+	for _, b := range r.Data {
+		if b.ID == id {
+			return b.Name
+		}
+	}
+	return ""
 }
 
 func (c *collector) collectDiagnostics(ch chan<- prometheus.Metric) {
@@ -397,14 +513,34 @@ func (c *collector) collectFullDiagnostics(ch chan<- prometheus.Metric) {
 		nodeKey := n.Country
 		if _, dup := seenNodes[nodeKey]; !dup {
 			seenNodes[nodeKey] = struct{}{}
-			l := prometheus.Labels{"country": n.Country}
+			l := prometheus.Labels{"country": n.Country, "ip": n.IP}
 			healthy := 0.0
 			if n.NodeHealthy {
 				healthy = 1.0
 			}
+			apiOK := 0.0
+			if n.APIOk {
+				apiOK = 1.0
+			}
 			ch <- prometheus.MustNewConstMetric(
 				prometheus.NewDesc("mineguard_node_healthy", "Node health (full diagnostics).", nil, l),
 				prometheus.GaugeValue, healthy)
+			ch <- prometheus.MustNewConstMetric(
+				prometheus.NewDesc("mineguard_node_api_ok", "Node API reachability (full diagnostics).", nil, l),
+				prometheus.GaugeValue, apiOK)
+			// Bedrock-пинг ноды (может отсутствовать для Java-only сетей).
+			if n.Bedrock != nil {
+				bedrockOK := 0.0
+				if n.Bedrock.Ok {
+					bedrockOK = 1.0
+				}
+				ch <- prometheus.MustNewConstMetric(
+					prometheus.NewDesc("mineguard_node_bedrock_ok", "Node Bedrock reachability (full diagnostics).", nil, l),
+					prometheus.GaugeValue, bedrockOK)
+				ch <- prometheus.MustNewConstMetric(
+					prometheus.NewDesc("mineguard_node_bedrock_latency_ms", "Node Bedrock ping latency in ms (full diagnostics).", nil, l),
+					prometheus.GaugeValue, float64(n.Bedrock.LatencyMs))
+			}
 		}
 		for _, b := range n.Backends {
 			backendKey := n.Country + "\x00" + b.Address

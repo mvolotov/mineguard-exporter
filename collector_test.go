@@ -20,14 +20,15 @@ func TestCollectFullDiagnosticsDedup(t *testing.T) {
 			"network_active": true,
 			"player_ping": {"p50_ms": 40, "p90_ms": 90, "count": 5},
 			"nodes": [
-				{"country":"RU","node_healthy":true,"api_ok":true,"backends":[
+				{"country":"RU","ip":"185.1.1.1","node_healthy":true,"api_ok":true,
+				 "bedrock":{"ok":true,"latency_ms":21},"backends":[
 					{"address":"45.132.178.151:25565","healthy":true,"latency_ms":2},
 					{"address":"45.132.178.151:25565","healthy":true,"latency_ms":3}
 				]},
-				{"country":"RU","node_healthy":true,"api_ok":true,"backends":[
+				{"country":"RU","ip":"185.1.1.1","node_healthy":true,"api_ok":true,"backends":[
 					{"address":"45.132.178.151:25565","healthy":true,"latency_ms":2}
 				]},
-				{"country":"DE","node_healthy":true,"api_ok":true,"backends":[
+				{"country":"DE","ip":"203.0.113.1","node_healthy":true,"api_ok":true,"backends":[
 					{"address":"45.132.178.151:25565","healthy":true,"latency_ms":46}
 				]}
 			]
@@ -36,7 +37,12 @@ func TestCollectFullDiagnosticsDedup(t *testing.T) {
 	defer srv.Close()
 
 	c := NewCollector(NewClient(srv.URL, "mg_test"), "", 0, true)
-	c.networkID = 1 // минуем ensureNetworkID
+	c.mu.Lock()
+	c.networkID = 1 // ID сети задаём напрямую, минуя refreshNetworkID
+	c.mu.Unlock()
+
+	// Заполняем кэш через фоновое обновление (refreshAll).
+	c.refreshAll()
 
 	// Собираем через Registry: если бы в канал ушли одинаковые наборы
 	// label'ов, Gather вернул бы ошибку дублирования.
